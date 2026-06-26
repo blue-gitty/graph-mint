@@ -1,0 +1,102 @@
+version: "0.1"
+graph_id: "data_pipeline_v1"
+entry_point: "data_validation_node"
+description: "Validate, process, and post-process input data."
+
+state_schema:
+  raw_data:
+    type: "string | null"
+    default: null
+    required_at_start: true
+  validated_data:
+    type: "string | null"
+    default: null
+  validation_status:
+    type: "boolean | null"
+    default: null
+  processed_data:
+    type: "string | null"
+    default: null
+  final_result:
+    type: "string | null"
+    default: null
+
+nodes:
+  - id: "data_validation_node"
+    kind: "validation"
+    description: "Validates incoming raw_data."
+    reads: ["raw_data"]
+    writes: ["validated_data", "validation_status"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "success"
+          weight: 1.0
+          state_updates:
+            validated_data: "cleaned_sample_string"
+            validation_status: true
+
+  - id: "process_data_node"
+    kind: "llm_call"
+    description: "Processes validated data."
+    reads: ["validated_data"]
+    writes: ["processed_data"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "default"
+          weight: 1.0
+          state_updates:
+            processed_data: "processed_result_string"
+
+  - id: "post_processing_node"
+    kind: "transform"
+    description: "Final post-processing."
+    reads: ["processed_data"]
+    writes: ["final_result"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "default"
+          weight: 1.0
+          state_updates:
+            final_result: "final_output_string"
+
+edges:
+  - id: "edge_validation_success"
+    source: "data_validation_node"
+    target: "process_data_node"
+    condition: "state.validation_status == true"
+    priority: 1
+
+  - id: "edge_validation_failure"
+    source: "data_validation_node"
+    target: "END"
+    condition: "state.validation_status == false"
+    priority: 2
+
+  - id: "edge_processing_complete"
+    source: "process_data_node"
+    target: "post_processing_node"
+    condition: "state.processed_data != null"
+    priority: 1
+
+  - id: "edge_postprocess_end"
+    source: "post_processing_node"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+terminal_nodes:
+  - "END"
+
+execution:
+  max_steps: 20
+  default_edge_policy: "first_match"
+  on_no_edge_match: "error"
+  allow_cycles: false
+  collect_trace: true
+  branch_mode: "deterministic"
+
+export:
+  targets: ["langgraph", "google_adk"]

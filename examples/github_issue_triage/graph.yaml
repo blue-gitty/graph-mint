@@ -1,0 +1,322 @@
+version: "0.1"
+graph_id: "github_issue_triage"
+entry_point: "ticket_intake"
+description: >
+  Sandbox triage agent for newly submitted GitHub issues. Reads issue content,
+  classifies as bug / feature_request / question / unknown, applies the matching
+  label, and drafts a maintainer follow-up when information is missing.
+  In sandbox runs, inject ticket_type (and field flags) via --input to simulate
+  classifier and field-check outputs without calling an LLM.
+
+state_schema:
+  issue_text:
+    type: "string | null"
+    default: null
+    required_at_start: true
+    description: "Raw issue title + body submitted for triage."
+  ticket_type:
+    type: "string | null"
+    default: null
+    required_at_start: true
+    description: "bug | feature_request | question | unknown (injected in sandbox)."
+  has_repro:
+    type: "boolean | null"
+    default: null
+    description: "Bug report includes reproduction steps."
+  has_expected_vs_actual:
+    type: "boolean | null"
+    default: null
+    description: "Bug report includes expected vs actual behavior."
+  has_use_case:
+    type: "boolean | null"
+    default: null
+    description: "Feature request includes a concrete use case."
+  applied_label:
+    type: "string | null"
+    default: null
+    description: "GitHub label applied by the triage agent."
+  draft_comment:
+    type: "string | null"
+    default: null
+    description: "Draft maintainer comment posted when clarification is needed."
+  final_status:
+    type: "string | null"
+    default: null
+    description: "Terminal triage outcome for the run."
+
+nodes:
+  - id: "ticket_intake"
+    kind: "tool"
+    description: "Read newly submitted issue content from the queue."
+    reads: ["issue_text"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "intake_ok"
+          weight: 1.0
+          state_updates: {}
+
+  - id: "classify_ticket"
+    kind: "llm_call"
+    description: >
+      Classify issue as bug, feature_request, question, or unknown.
+      Production: LLM writes ticket_type. Sandbox: ticket_type is injected via --input.
+    reads: ["issue_text"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "sandbox_pass_through"
+          weight: 1.0
+          state_updates: {}
+
+  - id: "check_bug_fields"
+    kind: "validation"
+    description: "Verify bug reports include repro steps and expected vs actual behavior."
+    reads: ["has_repro", "has_expected_vs_actual"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "field_check"
+          weight: 1.0
+          state_updates: {}
+
+  - id: "apply_bug_label"
+    kind: "tool"
+    description: "Apply the bug label to the GitHub issue."
+    reads: ["ticket_type"]
+    writes: ["applied_label"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "label_bug"
+          weight: 1.0
+          state_updates:
+            applied_label: "bug"
+
+  - id: "ask_for_missing_bug_info"
+    kind: "llm_call"
+    description: "Draft a comment requesting repro steps or expected vs actual behavior."
+    reads: ["issue_text", "has_repro", "has_expected_vs_actual"]
+    writes: ["draft_comment", "final_status"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "request_bug_details"
+          weight: 1.0
+          state_updates:
+            draft_comment: "Thanks for the report. Please add reproduction steps and expected vs actual behavior so we can investigate."
+            final_status: "waiting_for_user"
+
+  - id: "apply_feature_label"
+    kind: "tool"
+    description: "Apply the enhancement label to the GitHub issue."
+    reads: ["ticket_type"]
+    writes: ["applied_label"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "label_feature"
+          weight: 1.0
+          state_updates:
+            applied_label: "enhancement"
+
+  - id: "ask_for_feature_scope"
+    kind: "llm_call"
+    description: "Draft a comment asking for use case details when the request is vague."
+    reads: ["issue_text", "has_use_case"]
+    writes: ["draft_comment", "final_status"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "request_feature_scope"
+          weight: 1.0
+          state_updates:
+            draft_comment: "Thanks for the suggestion. Could you describe the use case and who would benefit from dark mode scheduling?"
+            final_status: "triaged_feature"
+
+  - id: "apply_question_label"
+    kind: "tool"
+    description: "Apply the question label to the GitHub issue."
+    reads: ["ticket_type"]
+    writes: ["applied_label"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "label_question"
+          weight: 1.0
+          state_updates:
+            applied_label: "question"
+
+  - id: "draft_answer_request"
+    kind: "llm_call"
+    description: "Draft a maintainer reply gist for a straightforward question."
+    reads: ["issue_text"]
+    writes: ["draft_comment", "final_status"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "draft_question_reply"
+          weight: 1.0
+          state_updates:
+            draft_comment: "You can reset config by deleting ~/.config/app/settings.json and restarting. Let us know if that does not work."
+            final_status: "triaged_question"
+
+  - id: "apply_needs_triage_label"
+    kind: "tool"
+    description: "Apply needs-triage when classification confidence is low."
+    reads: ["ticket_type"]
+    writes: ["applied_label"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "label_needs_triage"
+          weight: 1.0
+          state_updates:
+            applied_label: "needs-triage"
+
+  - id: "ask_clarifying_question"
+    kind: "llm_call"
+    description: "Draft a clarifying question when the issue text is unclear."
+    reads: ["issue_text"]
+    writes: ["draft_comment", "final_status"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "request_clarification"
+          weight: 1.0
+          state_updates:
+            draft_comment: "Could you clarify what you expected to happen and what happened instead? A screenshot or error message would help."
+            final_status: "needs_clarification"
+
+  - id: "finalize_triaged_bug"
+    kind: "transform"
+    description: "Mark a complete bug report as triaged."
+    reads: ["applied_label"]
+    writes: ["final_status"]
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "bug_complete"
+          weight: 1.0
+          state_updates:
+            final_status: "triaged_bug"
+
+edges:
+  - id: "intake_to_classify"
+    source: "ticket_intake"
+    target: "classify_ticket"
+    condition: "always"
+    priority: 1
+
+  - id: "classify_to_bug"
+    source: "classify_ticket"
+    target: "check_bug_fields"
+    condition: 'state.ticket_type == "bug"'
+    priority: 1
+
+  - id: "classify_to_feature"
+    source: "classify_ticket"
+    target: "apply_feature_label"
+    condition: 'state.ticket_type == "feature_request"'
+    priority: 2
+
+  - id: "classify_to_question"
+    source: "classify_ticket"
+    target: "apply_question_label"
+    condition: 'state.ticket_type == "question"'
+    priority: 3
+
+  - id: "classify_to_unknown"
+    source: "classify_ticket"
+    target: "apply_needs_triage_label"
+    condition: 'state.ticket_type == "unknown"'
+    priority: 4
+
+  - id: "bug_check_to_label"
+    source: "check_bug_fields"
+    target: "apply_bug_label"
+    condition: "always"
+    priority: 1
+
+  - id: "bug_label_to_ask_missing"
+    source: "apply_bug_label"
+    target: "ask_for_missing_bug_info"
+    condition: "state.has_repro == false or state.has_expected_vs_actual == false"
+    priority: 1
+
+  - id: "bug_label_to_done"
+    source: "apply_bug_label"
+    target: "finalize_triaged_bug"
+    condition: "state.has_repro == true and state.has_expected_vs_actual == true"
+    priority: 2
+
+  - id: "bug_ask_to_end"
+    source: "ask_for_missing_bug_info"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+  - id: "bug_done_to_end"
+    source: "finalize_triaged_bug"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+  - id: "feature_label_to_ask_scope"
+    source: "apply_feature_label"
+    target: "ask_for_feature_scope"
+    condition: "state.has_use_case == false"
+    priority: 1
+
+  - id: "feature_label_to_end"
+    source: "apply_feature_label"
+    target: "END"
+    condition: "state.has_use_case == true"
+    priority: 2
+
+  - id: "feature_ask_to_end"
+    source: "ask_for_feature_scope"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+  - id: "question_label_to_draft"
+    source: "apply_question_label"
+    target: "draft_answer_request"
+    condition: "always"
+    priority: 1
+
+  - id: "question_draft_to_end"
+    source: "draft_answer_request"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+  - id: "unknown_label_to_ask"
+    source: "apply_needs_triage_label"
+    target: "ask_clarifying_question"
+    condition: "always"
+    priority: 1
+
+  - id: "unknown_ask_to_end"
+    source: "ask_clarifying_question"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+terminal_nodes:
+  - "END"
+
+execution:
+  max_steps: 20
+  default_edge_policy: "first_match"
+  on_no_edge_match: "error"
+  allow_cycles: false
+  collect_trace: true
+  branch_mode: "deterministic"
+
+export:
+  targets: ["langgraph", "google_adk"]

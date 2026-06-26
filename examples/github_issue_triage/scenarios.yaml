@@ -1,0 +1,184 @@
+# Named sandbox scenarios for examples/github_issue_triage/graph.yaml.
+# Run with: graph-mint run examples/github_issue_triage/graph.yaml --all
+
+scenarios:
+  bug_missing_repro:
+    description: "Bug report is labeled, then routed to a maintainer reply asking for repro details."
+    inputs:
+      issue_text: "App crashes when uploading PNG"
+      ticket_type: bug
+      has_repro: false
+      has_expected_vs_actual: false
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - check_bug_fields
+        - apply_bug_label
+        - ask_for_missing_bug_info
+      final_state:
+        final_status: waiting_for_user
+        applied_label: bug
+
+  bug_complete:
+    description: "Complete bug report is labeled and finalized without asking for more user info."
+    inputs:
+      issue_text: "Crash when opening settings with config v2"
+      ticket_type: bug
+      has_repro: true
+      has_expected_vs_actual: true
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - check_bug_fields
+        - apply_bug_label
+        - finalize_triaged_bug
+      final_state:
+        final_status: triaged_bug
+        applied_label: bug
+
+  feature_needs_scope:
+    description: "Vague feature request gets enhancement label and a scope-gathering reply."
+    inputs:
+      issue_text: "Please add dark mode scheduling"
+      ticket_type: feature_request
+      has_use_case: false
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - apply_feature_label
+        - ask_for_feature_scope
+      final_state:
+        final_status: triaged_feature
+        applied_label: enhancement
+
+  feature_complete:
+    description: "Scoped feature request takes the direct feature edge to END."
+    inputs:
+      issue_text: "Add scheduled dark mode for teams that run displays overnight"
+      ticket_type: feature_request
+      has_use_case: true
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - apply_feature_label
+      final_state:
+        final_status: null
+        applied_label: enhancement
+
+  question_how_to:
+    description: "How-to question is labeled and routed to a maintainer answer draft."
+    inputs:
+      issue_text: "How do I reset config?"
+      ticket_type: question
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - apply_question_label
+        - draft_answer_request
+      final_state:
+        final_status: triaged_question
+        applied_label: question
+
+  unclear_needs_clarification:
+    description: "Unclear issue gets needs-triage label and a clarifying question."
+    inputs:
+      issue_text: "something broke maybe?"
+      ticket_type: unknown
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - apply_needs_triage_label
+        - ask_clarifying_question
+      final_state:
+        final_status: needs_clarification
+        applied_label: needs-triage
+
+  ambiguous_edges:
+    graph: broken/ambiguous_edges.yaml
+    description: "Broken graph has two classify_ticket edges with the same priority."
+    inputs:
+      issue_text: "Ambiguous routing should fail validation."
+      ticket_type: bug
+    expect_failure: true
+    expected_failure_stage: validation
+    expected_error_contains: PRIORITY_AMBIGUITY
+
+  read_before_write:
+    graph: broken/read_before_write.yaml
+    description: "Broken graph declares a node read that is not backed by the state schema."
+    inputs:
+      issue_text: "Read dependency typo should fail validation."
+    expect_failure: true
+    expected_failure_stage: validation
+    expected_error_contains: UNDECLARED_READ
+
+  no_edge_match_bug_fields:
+    description: "Bug report reaches apply_bug_label with missing route-driving fields."
+    inputs:
+      issue_text: "Bug report forgot all required routing flags"
+      ticket_type: bug
+    expect_failure: true
+    expected_failure_stage: simulation
+    expected_error_contains: "No edge matched"
+
+  max_steps_loop:
+    graph: broken/max_steps_loop.yaml
+    description: "Broken graph validates with allow_cycles true, then loops until max_steps."
+    inputs:
+      issue_text: "Loop forever until the simulator guard stops it."
+    expect_failure: true
+    expected_failure_stage: simulation
+    expected_error_contains: MAX_STEPS
+
+  wrong_expected_label:
+    description: "Valid run intentionally expects the wrong label to demonstrate state assertions."
+    inputs:
+      issue_text: "Complete bug with every required field"
+      ticket_type: bug
+      has_repro: true
+      has_expected_vs_actual: true
+    expect_failure: true
+    expected_failure_stage: assertion
+    expected_error_contains: final_state.applied_label
+    expect:
+      success: true
+      ended_at: END
+      final_state:
+        applied_label: needs-triage
+
+  missing_bug_info_trace_regression:
+    description: "Valid run intentionally expects the wrong trace to prove routing regressions are caught."
+    inputs:
+      issue_text: "Crash without enough debugging detail"
+      ticket_type: bug
+      has_repro: false
+      has_expected_vs_actual: false
+    expect_failure: true
+    expected_failure_stage: assertion
+    expected_error_contains: trace
+    expect:
+      success: true
+      ended_at: END
+      trace:
+        - ticket_intake
+        - classify_ticket
+        - check_bug_fields
+        - ask_for_missing_bug_info

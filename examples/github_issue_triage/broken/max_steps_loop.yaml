@@ -1,0 +1,45 @@
+version: "0.1"
+graph_id: "github_issue_triage_max_steps_loop"
+entry_point: "loop_triage"
+description: "Broken fixture that validates with allow_cycles true and reaches MAX_STEPS."
+
+state_schema:
+  issue_text:
+    type: "string | null"
+    default: null
+    required_at_start: true
+
+nodes:
+  - id: "loop_triage"
+    kind: "tool"
+    reads: ["issue_text"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "keep_looping"
+          state_updates: {}
+
+edges:
+  - id: "loop_again"
+    source: "loop_triage"
+    target: "loop_triage"
+    condition: "always"
+    priority: 1
+
+  - id: "loop_to_end"
+    source: "loop_triage"
+    target: "END"
+    condition: 'state.issue_text == "done"'
+    priority: 2
+
+terminal_nodes:
+  - "END"
+
+execution:
+  max_steps: 3
+  default_edge_policy: "first_match"
+  on_no_edge_match: "error"
+  allow_cycles: true
+  collect_trace: true
+  branch_mode: "deterministic"

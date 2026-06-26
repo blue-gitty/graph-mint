@@ -1,0 +1,55 @@
+version: "0.1"
+graph_id: "github_issue_triage_read_before_write"
+entry_point: "ticket_intake"
+description: "Broken fixture with a bad read dependency."
+
+state_schema:
+  issue_text:
+    type: "string | null"
+    default: null
+    required_at_start: true
+
+nodes:
+  - id: "ticket_intake"
+    kind: "tool"
+    reads: ["issue_text"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "intake_ok"
+          state_updates: {}
+
+  - id: "read_routing_signal"
+    kind: "validation"
+    reads: ["routing_signal"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "read_signal"
+          state_updates: {}
+
+edges:
+  - id: "intake_to_read"
+    source: "ticket_intake"
+    target: "read_routing_signal"
+    condition: "always"
+    priority: 1
+
+  - id: "read_to_end"
+    source: "read_routing_signal"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+terminal_nodes:
+  - "END"
+
+execution:
+  max_steps: 20
+  default_edge_policy: "first_match"
+  on_no_edge_match: "error"
+  allow_cycles: false
+  collect_trace: true
+  branch_mode: "deterministic"

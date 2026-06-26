@@ -1,0 +1,97 @@
+version: "0.1"
+graph_id: "github_issue_triage_ambiguous_edges"
+entry_point: "ticket_intake"
+description: "Broken fixture with ambiguous same-priority routing."
+
+state_schema:
+  issue_text:
+    type: "string | null"
+    default: null
+    required_at_start: true
+  ticket_type:
+    type: "string | null"
+    default: null
+    required_at_start: true
+
+nodes:
+  - id: "ticket_intake"
+    kind: "tool"
+    reads: ["issue_text"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "intake_ok"
+          state_updates: {}
+
+  - id: "classify_ticket"
+    kind: "llm_call"
+    reads: ["issue_text"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "classify_ok"
+          state_updates: {}
+
+  - id: "apply_bug_label"
+    kind: "tool"
+    reads: ["ticket_type"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "label_bug"
+          state_updates: {}
+
+  - id: "apply_needs_triage_label"
+    kind: "tool"
+    reads: ["ticket_type"]
+    writes: []
+    behavior:
+      mode: "mock"
+      mock_outputs:
+        - label: "label_needs_triage"
+          state_updates: {}
+
+edges:
+  - id: "intake_to_classify"
+    source: "ticket_intake"
+    target: "classify_ticket"
+    condition: "always"
+    priority: 1
+
+  - id: "classify_to_bug"
+    source: "classify_ticket"
+    target: "apply_bug_label"
+    condition: 'state.ticket_type == "bug"'
+    priority: 1
+
+  - id: "classify_to_unknown"
+    source: "classify_ticket"
+    target: "apply_needs_triage_label"
+    condition: 'state.ticket_type == "unknown"'
+    priority: 1
+
+  - id: "bug_to_end"
+    source: "apply_bug_label"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+  - id: "unknown_to_end"
+    source: "apply_needs_triage_label"
+    target: "END"
+    condition: "always"
+    priority: 1
+
+terminal_nodes:
+  - "END"
+
+execution:
+  max_steps: 20
+  default_edge_policy: "first_match"
+  on_no_edge_match: "error"
+  allow_cycles: false
+  collect_trace: true
+  branch_mode: "deterministic"
