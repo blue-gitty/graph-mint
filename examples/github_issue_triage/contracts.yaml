@@ -1,0 +1,184 @@
+version: "0.1"
+contract_id: "github_issue_triage_contract"
+graph_id: "github_issue_triage"
+description: >
+  Workflow contracts for the GitHub issue triage sandbox graph.
+  Reference validation flags check_feature_scope as a missing gate node
+  until a feature scope gate is added to the graph.
+
+invariants:
+  - id: successful_paths_have_final_status
+    scope: terminal
+    description: Successful terminal paths must produce a final status.
+    when:
+      - key: ended_at
+        op: equals
+        value: END
+    assert:
+      - key: final_status
+        op: not_null
+
+  - id: unknown_ends_needs_clarification
+    scope: terminal
+    description: Unknown issues must end as needs_clarification.
+    when:
+      - key: ticket_type
+        op: equals
+        value: unknown
+    assert:
+      - key: final_status
+        op: equals
+        value: needs_clarification
+
+  - id: bug_end_has_bug_label
+    scope: terminal
+    description: Bug paths must apply the bug label before ending.
+    when:
+      - key: ticket_type
+        op: equals
+        value: bug
+    assert:
+      - key: applied_label
+        op: equals
+        value: bug
+
+node_contracts:
+  check_bug_fields:
+    role: gate
+    requires:
+      - key: ticket_type
+        op: equals
+        value: bug
+    may_read:
+      - has_repro
+      - has_expected_vs_actual
+
+  apply_bug_label:
+    role: effect
+    requires:
+      - key: ticket_type
+        op: equals
+        value: bug
+    must_write:
+      applied_label: bug
+    must_not_overwrite:
+      - final_status
+
+  ask_for_missing_bug_info:
+    role: terminalizing
+    requires:
+      - key: ticket_type
+        op: equals
+        value: bug
+    must_write:
+      final_status: waiting_for_user
+    postconditions:
+      - key: draft_comment
+        op: not_null
+
+  finalize_triaged_bug:
+    role: terminalizing
+    requires:
+      - key: ticket_type
+        op: equals
+        value: bug
+      - key: has_repro
+        op: is_true
+      - key: has_expected_vs_actual
+        op: is_true
+      - key: applied_label
+        op: equals
+        value: bug
+    must_write:
+      final_status: triaged_bug
+
+path_policies:
+  - id: no_path_bypasses_classification
+    description: Every non-intake path must pass through classification.
+    when:
+      ends_at: END
+    must_visit:
+      - classify_ticket
+
+  - id: bug_terminal_path_shape
+    description: Bug terminal paths must either ask for missing info or finalize.
+    when:
+      ends_at: END
+      state:
+        - key: ticket_type
+          op: equals
+          value: bug
+    must_visit_one_of:
+      - ask_for_missing_bug_info
+      - finalize_triaged_bug
+
+  - id: bug_finalize_requires_gate
+    description: Final bug triage must be preceded by bug field checking.
+    when:
+      reaches: finalize_triaged_bug
+    must_visit:
+      - check_bug_fields
+
+  - id: unknown_branch_asks_clarification
+    description: Unknown classification must ask a clarifying question.
+    when:
+      ends_at: END
+      state:
+        - key: ticket_type
+          op: equals
+          value: unknown
+    must_visit:
+      - ask_clarifying_question
+
+  - id: labels_after_classification
+    description: Label effects must not happen before classification.
+    when:
+      ends_at: END
+    ordered:
+      before: classify_ticket
+      after_any:
+        - apply_bug_label
+        - apply_feature_label
+        - apply_question_label
+        - apply_needs_triage_label
+
+gate_requirements:
+  - id: bug_requires_repro_gate
+    description: Bug finalization requires reproduction completeness to be checked.
+    applies_when:
+      - key: ticket_type
+        op: equals
+        value: bug
+    gate_node: check_bug_fields
+    required_before:
+      - finalize_triaged_bug
+    proves:
+      - key: has_repro
+        op: not_null
+      - key: has_expected_vs_actual
+        op: not_null
+
+  - id: feature_requires_scope_gate
+    description: Feature requests need explicit use-case clarity before a successful terminal state.
+    applies_when:
+      - key: ticket_type
+        op: equals
+        value: feature_request
+    gate_node: check_feature_scope
+    required_before:
+      - END
+    proves:
+      - key: has_use_case
+        op: not_null
+
+  - id: label_effect_requires_classification
+    description: Label application is an effect and requires prior classification.
+    gate_node: classify_ticket
+    required_before:
+      - apply_bug_label
+      - apply_feature_label
+      - apply_question_label
+      - apply_needs_triage_label
+    proves:
+      - key: ticket_type
+        op: not_null
