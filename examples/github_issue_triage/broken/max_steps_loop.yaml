@@ -1,6 +1,8 @@
 version: "0.1"
 graph_id: "github_issue_triage_max_steps_loop"
 entry_point: "loop_triage"
+metadata:
+  source_framework: "custom"
 description: "Broken fixture that validates with allow_cycles true and reaches MAX_STEPS."
 
 state_schema:
@@ -12,6 +14,8 @@ state_schema:
 nodes:
   - id: "loop_triage"
     kind: "tool"
+    normalized_kind: "entry"
+    role: "decision"
     reads: ["issue_text"]
     writes: []
     behavior:
@@ -24,12 +28,14 @@ edges:
   - id: "loop_again"
     source: "loop_triage"
     target: "loop_triage"
+    kind: "loop"
     condition: "always"
     priority: 1
 
   - id: "loop_to_end"
     source: "loop_triage"
     target: "END"
+    kind: "conditional"
     condition: 'state.issue_text == "done"'
     priority: 2
 

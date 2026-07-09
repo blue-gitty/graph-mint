@@ -92,8 +92,9 @@ Updated examples to include new IR scaffold fields (`metadata`, `normalized_kind
   - unified validation/simulation/assertion/contract issue envelopes
 
 ### 2) Extract runner/report layer from `cli.py`
-- Move orchestration logic to reusable runner module
-- CLI should become presentation shell over stable execution/report objects
+- Completed:
+  - moved orchestration logic to reusable `src/graph_mint/runner.py`
+  - CLI now acts as a presentation shell over stable execution/report objects
 
 ### 3) Structural verifier hardening (remaining)
 - Add/expand witness support where still minimal

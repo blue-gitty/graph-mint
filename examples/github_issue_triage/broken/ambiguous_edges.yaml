@@ -1,6 +1,8 @@
 version: "0.1"
 graph_id: "github_issue_triage_ambiguous_edges"
 entry_point: "ticket_intake"
+metadata:
+  source_framework: "custom"
 description: "Broken fixture with ambiguous same-priority routing."
 
 state_schema:
@@ -16,6 +18,8 @@ state_schema:
 nodes:
   - id: "ticket_intake"
     kind: "tool"
+    normalized_kind: "entry"
+    role: "transform"
     reads: ["issue_text"]
     writes: []
     behavior:
@@ -26,6 +30,8 @@ nodes:
 
   - id: "classify_ticket"
     kind: "llm_call"
+    normalized_kind: "router"
+    role: "decision"
     reads: ["issue_text"]
     writes: []
     behavior:
@@ -36,6 +42,8 @@ nodes:
 
   - id: "apply_bug_label"
     kind: "tool"
+    normalized_kind: "step"
+    role: "effect"
     reads: ["ticket_type"]
     writes: []
     behavior:
@@ -46,6 +54,8 @@ nodes:
 
   - id: "apply_needs_triage_label"
     kind: "tool"
+    normalized_kind: "step"
+    role: "effect"
     reads: ["ticket_type"]
     writes: []
     behavior:
@@ -58,30 +68,35 @@ edges:
   - id: "intake_to_classify"
     source: "ticket_intake"
     target: "classify_ticket"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "classify_to_bug"
     source: "classify_ticket"
     target: "apply_bug_label"
+    kind: "conditional"
     condition: 'state.ticket_type == "bug"'
     priority: 1
 
   - id: "classify_to_unknown"
     source: "classify_ticket"
     target: "apply_needs_triage_label"
+    kind: "conditional"
     condition: 'state.ticket_type == "unknown"'
     priority: 1
 
   - id: "bug_to_end"
     source: "apply_bug_label"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "unknown_to_end"
     source: "apply_needs_triage_label"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 

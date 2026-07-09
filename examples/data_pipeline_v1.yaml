@@ -2,6 +2,8 @@ version: "0.1"
 graph_id: "data_pipeline_v1"
 entry_point: "data_validation_node"
 description: "Validate, process, and post-process input data."
+metadata:
+  source_framework: "custom"
 
 state_schema:
   raw_data:
@@ -24,7 +26,10 @@ state_schema:
 nodes:
   - id: "data_validation_node"
     kind: "validation"
+    normalized_kind: "entry"
+    role: "gate"
     description: "Validates incoming raw_data."
+    tags: ["validation", "entry"]
     reads: ["raw_data"]
     writes: ["validated_data", "validation_status"]
     behavior:
@@ -38,7 +43,10 @@ nodes:
 
   - id: "process_data_node"
     kind: "llm_call"
+    normalized_kind: "step"
+    role: "transform"
     description: "Processes validated data."
+    tags: ["processing"]
     reads: ["validated_data"]
     writes: ["processed_data"]
     behavior:
@@ -51,7 +59,10 @@ nodes:
 
   - id: "post_processing_node"
     kind: "transform"
+    normalized_kind: "step"
+    role: "terminalizer"
     description: "Final post-processing."
+    tags: ["post_process"]
     reads: ["processed_data"]
     writes: ["final_result"]
     behavior:
@@ -66,24 +77,28 @@ edges:
   - id: "edge_validation_success"
     source: "data_validation_node"
     target: "process_data_node"
+    kind: "conditional"
     condition: "state.validation_status == true"
     priority: 1
 
   - id: "edge_validation_failure"
     source: "data_validation_node"
     target: "END"
+    kind: "conditional"
     condition: "state.validation_status == false"
     priority: 2
 
   - id: "edge_processing_complete"
     source: "process_data_node"
     target: "post_processing_node"
+    kind: "conditional"
     condition: "state.processed_data != null"
     priority: 1
 
   - id: "edge_postprocess_end"
     source: "post_processing_node"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
