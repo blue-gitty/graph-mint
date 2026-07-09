@@ -7,6 +7,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .issues import Issue
 from .types import GraphSpec
 
 # Trace and simulation metadata keys allowed in contract assertions.
@@ -99,20 +100,9 @@ class Invariant(BaseModel):
     assertions: list[StateAssertion] = Field(default_factory=list, alias="assert")
 
 
-class ContractViolation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    code: str
+class ContractViolation(Issue):
+    stage: Literal["contract"] = "contract"
     level: ViolationLevel
-    message: str
-    contract_id: str | None = None
-    node_id: str | None = None
-    edge_id: str | None = None
-    scenario_id: str | None = None
-    trace: list[str] = Field(default_factory=list)
-    state_key: str | None = None
-    suggestion: str | None = None
-    inputs: dict[str, Any] | None = None
 
 
 class WorkflowContract(BaseModel):
@@ -128,15 +118,9 @@ class WorkflowContract(BaseModel):
     node_contracts: dict[str, NodeContract] = Field(default_factory=dict)
 
 
-@dataclass
-class ContractReferenceIssue:
-    code: str
-    level: Literal["error", "warning"]
-    message: str
+class ContractReferenceIssue(Issue):
+    stage: Literal["contract"] = "contract"
     contract_section: str | None = None
-    node_id: str | None = None
-    state_key: str | None = None
-    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

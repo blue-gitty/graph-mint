@@ -1,236 +1,170 @@
- ### Not real yet / incomplete
+# next steps (live status)
+
+This file tracks the execution roadmap against the current codebase.
+
+## Current status snapshot
+
+## ✅ Completed recently
+
+### IR normalization (Pass A scaffold)
+- Added canonical IR scaffolding in `src/graph_mint/types.py`:
+  - `NodeKind` (`entry | exit | step | router | human_gate | subgraph`)
+  - `EdgeKind` (`unconditional | conditional | fallback | loop | call | return`)
+  - `NodeRole`
+  - `metadata`, `annotations`, `overrides` fields at graph/node/edge levels
+  - `normalized_kind` on nodes and `kind` on edges (canonical edge kind field)
+- Preserved backward compatibility:
+  - legacy `NodeSpec.kind: str` still accepted
+  - existing fixtures and tests remain green
+
+### Structural validation (Pass B, partial-first then expanded)
+Implemented static structural checks (framework-agnostic topology layer):
+- duplicate IDs
+  - `DUPLICATE_NODE_IDS`
+  - `DUPLICATE_EDGE_IDS`
+  - `DUPLICATE_TERMINAL_IDS`
+- entry/exit integrity
+  - `ENTRY_POINT_UNKNOWN`
+  - `ENTRY_KIND_MISMATCH`
+  - `MULTIPLE_ENTRY_NODES`
+  - `EXIT_NODE_NOT_TERMINAL`
+  - `TERMINAL_KIND_MISMATCH`
+  - `TERMINAL_NODES_EMPTY`
+  - `TERMINAL_HAS_OUTGOING_EDGES`
+- graph topology
+  - `UNREACHABLE_NODES`
+  - `TERMINAL_UNREACHABLE`
+  - `DEAD_END`
+  - `NO_EXIT_PATH`
+  - `CYCLE_DETECTED`
+- routing checks
+  - `PRIORITY_AMBIGUITY`
+  - `ROUTER_NO_EDGES`
+  - `ROUTER_EDGE_NOT_CONDITIONAL`
+  - `ROUTER_MULTIPLE_FALLBACKS`
+  - `ROUTER_FALLBACK_PRIORITY`
+  - `EDGE_KIND_CONDITION_MISMATCH`
+- existing dataflow checks retained:
+  - `UNDECLARED_READ`
+  - `UNDECLARED_WRITE`
+  - `READ_BEFORE_WRITE`
+
+### Witness normalization (implemented)
+Normalized witness outputs for structural findings using consistent shapes:
+- `witness_type: path` with `entry_node`, `path_nodes`, `path_edges`, plus context fields
+- `witness_type: edge_set`
+- `witness_type: id_set`
+- `witness_type: node_set`
+
+Witness-enabled codes include:
+- `DEAD_END`, `NO_EXIT_PATH`, `TERMINAL_UNREACHABLE`
+- `TERMINAL_HAS_OUTGOING_EDGES`
+- `ROUTER_NO_EDGES`, `ROUTER_EDGE_NOT_CONDITIONAL`, `ROUTER_MULTIPLE_FALLBACKS`, `ROUTER_FALLBACK_PRIORITY`
+- `PRIORITY_AMBIGUITY`
+- `UNREACHABLE_NODES`
+- `CYCLE_DETECTED`
+- `DUPLICATE_NODE_IDS`, `DUPLICATE_EDGE_IDS`, `DUPLICATE_TERMINAL_IDS`
+
+### Examples updated to normalized IR fields
+Updated examples to include new IR scaffold fields (`metadata`, `normalized_kind`, edge `kind`, roles/tags where useful):
+- `examples/data_pipeline_v1.yaml`
+- `examples/github_issue_triage/graph.yaml`
+- `examples/github_issue_triage/broken/*.yaml`
+
+### Test status
+- `pytest` currently green
+- 71 tests passing
+
+### Failure/report foundation hardening
+- Replaced scenario string-matching failure expectations with stable issue codes
+- Added a shared issue envelope across validation, simulation, assertion, and contract findings
+- Simulator failures now return structured issues (`SIMULATION_NO_EDGE_MATCH`, `SIMULATION_MAX_STEPS`) instead of relying on exception text
+
+---
+
+## ⏭️ Next priorities
+
+## P0 — finish the foundation
+
+### 1) Stabilize failure taxonomy + result model
+- Completed:
+  - replaced string-matching failure expectations with stable structured failure codes end-to-end
+  - unified validation/simulation/assertion/contract issue envelopes
+
+### 2) Extract runner/report layer from `cli.py`
+- Move orchestration logic to reusable runner module
+- CLI should become presentation shell over stable execution/report objects
+
+### 3) Structural verifier hardening (remaining)
+- Add/expand witness support where still minimal
+- Improve edge-case handling for imported graphs (partial/dirty metadata)
+- Add strict-vs-compat mode later (deferred by choice)
 
- - IR is not yet truly canonical
-     - NodeSpec.kind is just str
-     - no normalized NodeKind, EdgeKind
-     - no tags, capabilities, metadata.source_framework
-     - still closer to hand-authored YAML than a stable cross-framework IR
- - Validator is good but incomplete
-     - no explicit dead-end check
-     - no explicit reverse reachability / no-exit-path per reachable node
-     - no router-shape checks because router semantics aren’t normalized yet
-     - no witness paths for structural failures
- - Contracts are only half-real
-     - models are richer than evaluator
-     - NodeContract.must_write, requires, etc. are mostly not evaluated
-     - no static path checker
-     - no counterexample finder
- - No audit product surface yet
-     - no graph-mint audit
-     - no JSON reports
-     - no unified machine-readable violation format across validate/run/contracts
- - Adapters are basically not started
-     - exporters are stubs
-     - importers don’t exist
- - No real policy DSL yet
-     - current contract checks are custom, not a general policy engine
+---
 
- ────────────────────────────────────────────────────────────────────────────────
+## P1 — make it product-useful
 
- My honest assessment of the codebase
+### 1) Add `graph-mint audit`
+Sections:
+- STRUCTURE
+- CONTRACT LINT
+- DISPROVE / CONTRACT CHECKS
+- SCENARIOS
+- SUMMARY
 
- It’s a solid prototype with good bones.
+### 2) Complete contract evaluation coverage
+- Evaluate `NodeContract.requires`
+- Evaluate `must_write` where non-tautological
+- Evaluate `must_not_write`
+- Keep separation clear: lint vs static checks vs trace checks
 
- But the current product is still mostly:
+### 3) Counterexample finder
+- bounded input enumeration
+- violation discovery
+- witness shrinking
 
- │ YAML graph validator + deterministic simulator + scenario runner + early contract
- │ evaluator
+### 4) JSON report output
+- machine-readable reports for structure + scenarios + contracts + witnesses
 
- It is not yet:
+---
 
- │ a production-grade workflow contract auditor / verifier / adapter layer
+## P2 — adapter-aware strength
 
- That means your roadmap should be re-based from actual code, not from a blank slate.
+### 1) Import adapters (priority order)
+1. LangGraph → IR
+2. Google ADK → IR
+3. CrewAI → IR
 
- ────────────────────────────────────────────────────────────────────────────────
+### 2) Mapping contracts per adapter
+For each adapter define:
+- supported constructs
+- unsupported constructs
+- loss annotations (`metadata.import_confidence`, warnings)
+- override hooks
 
- Rebased roadmap: P0 → P3 from current reality
+### 3) Stronger static dataflow checks
+- guaranteed-read analysis
+- required-write dominance
+- unsafe overwrite detection
+- path-sensitive availability
 
- P0 — Finish the foundation you already have
+---
 
- This is not “start from zero.” It’s “make the current core stable and canonical.”
+## P3 — later expansion
 
- ### 1. Canonical IR v0.2
+- policy DSL / automaton-style static verification
+- runtime event monitor bridge
+- export adapters (best-effort)
+- cross-framework semantic drift/diff tooling
 
- Must do next. This is the biggest structural gap.
+---
 
- Add/fix:
- - strict NodeKind enum
-     - entry | exit | step | router | human_gate | subgraph
- - strict EdgeKind or at least explicit conditional/default semantics
- - tags
- - capabilities
- - metadata.source_framework
- - optional annotations / overrides bucket
+## Important note: generalizability
 
- Why: right now the IR is usable internally, but not strong enough to be the
- cross-framework center of the product.
+The structural checks above are intentionally **framework-agnostic** and **lifecycle-agnostic**.
+They validate graph deformities in topology/control-flow.
 
- ### 2. Complete structural validation
-
- Add:
- - dead-end detection
- - reverse reachability to exits / no-exit-path
- - router outgoing-edge shape checks
- - better deterministic routing checks
- - witness path for every structural issue
-
- Why: this is the first thing users will trust or not trust.
-
- ### 3. Stabilize failure taxonomy
-
- Right now some failures are codes, some are string-matched messages.
-
- Make stable result objects/codes for:
- - validation
- - simulation
- - assertion
- - contract violations
-
- Especially fix:
- - No edge matched currently relies on exception text
- - assertion matching is substring-based in CLI flows
-
- ### 4. Extract runner/report core from CLI
-
- cli.py is carrying too much orchestration logic.
-
- Create a runner/report layer so:
- - CLI
- - JSON reports
- - future audit command
-   all share the same result model.
-
- ────────────────────────────────────────────────────────────────────────────────
-
- P1 — Make it actually useful
-
- This is where the product starts to feel real.
-
- ### 1. Finish contract evaluation
-
- You already have the schema; now make it real.
-
- Add:
- - evaluate NodeContract.requires
- - evaluate must_write where meaningful
- - evaluate must_not_write
- - clearer distinction:
-     - reference lint
-     - trace checks
-     - static checks
-
- ### 2. Add graph-mint audit
-
- This is the missing product command.
-
- Should include:
- - STRUCTURE
- - CONTRACT LINT
- - DISPROVE / CONTRACT CHECKS
- - SCENARIOS
- - SUMMARY
-
- This is more important than exporters right now.
-
- ### 3. Counterexample finder
-
- This is the best next wedge.
-
- You already have:
- - simulator
- - contracts
- - trace facts
-
- So add:
- - bounded input enumeration
- - violation search
- - witness shrinking
-
- This is the point where graph-mint stops being “test runner with contracts” and becomes
- actually differentiated.
-
- ### 4. JSON report output
-
- Must include:
- - validation issues
- - scenario outcomes
- - contract violations
- - witness traces
- - inputs for counterexamples
-
- This is important for CI and real usage.
-
- ────────────────────────────────────────────────────────────────────────────────
-
- P2 — Make it strong and marketable
-
- After audit/disprover exists.
-
- ### 1. Stronger dataflow checks
-
- Add:
- - guaranteed read availability
- - required write dominance
- - unsafe overwrite detection
- - path-sensitive field availability
-
- This is one of your strongest practical differentiators.
-
- ### 2. Static path checker
-
- Do the topology-only contract checks:
- - any path to X must pass G
- - ordering constraints
- - maybe warning-level reachability proofs
-
- This complements dynamic counterexample search well.
-
- ### 3. Adapter/import layer
-
- Start with import, not export.
-
- Priority:
- 1. LangGraph → IR
- 2. ADK → IR
- 3. CrewAI → IR
-
- Why: import + verify is more useful than export right now.
-
- ### 4. Override/annotation system
-
- Needed because framework extraction will be messy.
-
- Support:
- - node kind override
- - human gate marking
- - sensitive tool marking
- - capability override
- - contract augmentation
-
- ────────────────────────────────────────────────────────────────────────────────
-
- P3 — Expansion
-
- Later, not now.
-
- ### 1. Policy DSL / graph × automaton static verification
-
- Only do this after:
- - IR is stable
- - contracts are stable
- - audit exists
- - counterexample workflow exists
-
- ### 2. Runtime event monitoring
-
- Useful later as a bridge to production traces.
-
- ### 3. Export adapters
-
- Still useful, but honestly less core than verification/audit.
- Best-effort only.
-
- ### 4. Visual layer / diffing / re-verification
-
- All nice, none urgent.
+Cross-framework reliability depends on adapter mapping quality (import layer):
+- strong canonical mapping is achievable
+- perfect 1:1 semantics is not always possible
+- therefore adapters must expose explicit loss/uncertainty metadata + overrides

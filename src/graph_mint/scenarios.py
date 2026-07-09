@@ -36,7 +36,7 @@ class ScenarioSpec(BaseModel):
     inputs: dict[str, Any]
     expect_failure: bool = False
     expected_failure_stage: FailureStage | None = None
-    expected_error_contains: str | None = None
+    expected_issue_codes: list[str] = Field(default_factory=list)
     expect: ScenarioExpectation = Field(default_factory=ScenarioExpectation)
 
 

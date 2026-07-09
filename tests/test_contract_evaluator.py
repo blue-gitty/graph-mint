@@ -48,6 +48,7 @@ def test_feature_complete_violates_final_status_invariant():
     assert len(final_status_violations) == 1
     violation = final_status_violations[0]
     assert violation.code == "INVARIANT_VIOLATION"
+    assert violation.stage == "contract"
     assert violation.state_key == "final_status"
     assert violation.trace == [
         "ticket_intake",
@@ -95,4 +96,5 @@ def test_feature_complete_flags_missing_scope_gate():
     gate_violations = [v for v in violations if v.contract_id == "feature_requires_scope_gate"]
     assert len(gate_violations) == 1
     assert gate_violations[0].code == "GATE_VIOLATION"
+    assert gate_violations[0].stage == "contract"
     assert gate_violations[0].node_id == "check_feature_scope"

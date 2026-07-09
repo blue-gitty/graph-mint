@@ -12,7 +12,8 @@ scenarios:
       ticket_type: bug
     expect_failure: true
     expected_failure_stage: assertion
-    expected_error_contains: final_state.status
+    expected_issue_codes:
+      - ASSERTION_FINAL_STATE_MISMATCH
     expect:
       success: true
       ended_at: END
@@ -37,7 +38,7 @@ def test_valid_scenario_file_loads(tmp_path):
     assert scenario.graph == "custom_graph.yaml"
     assert scenario.expect_failure is True
     assert scenario.expected_failure_stage == "assertion"
-    assert scenario.expected_error_contains == "final_state.status"
+    assert scenario.expected_issue_codes == ["ASSERTION_FINAL_STATE_MISMATCH"]
     assert expect.success is True
     assert expect.ended_at == "END"
     assert expect.final_state == {"final_status": "done"}

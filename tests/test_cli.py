@@ -71,7 +71,7 @@ def test_run_expected_simulation_failure_passes():
     )
 
     assert result.exit_code == 0
-    assert "No edge matched" in result.output
+    assert "SIMULATION_NO_EDGE_MATCH" in result.output
 
 
 def test_run_expected_assertion_failure_passes():
@@ -86,4 +86,4 @@ def test_run_expected_assertion_failure_passes():
     )
 
     assert result.exit_code == 0
-    assert "final_state.applied_label" in result.output
+    assert "ASSERTION_FINAL_STATE_MISMATCH" in result.output
