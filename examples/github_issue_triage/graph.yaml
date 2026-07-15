@@ -1,6 +1,8 @@
 version: "0.1"
 graph_id: "github_issue_triage"
 entry_point: "ticket_intake"
+metadata:
+  source_framework: "custom"
 description: >
   Sandbox triage agent for newly submitted GitHub issues. Reads issue content,
   classifies as bug / feature_request / question / unknown, applies the matching
@@ -47,6 +49,9 @@ state_schema:
 nodes:
   - id: "ticket_intake"
     kind: "tool"
+    normalized_kind: "entry"
+    role: "transform"
+    tags: ["intake"]
     description: "Read newly submitted issue content from the queue."
     reads: ["issue_text"]
     writes: []
@@ -59,6 +64,9 @@ nodes:
 
   - id: "classify_ticket"
     kind: "llm_call"
+    normalized_kind: "router"
+    role: "decision"
+    tags: ["classification"]
     description: >
       Classify issue as bug, feature_request, question, or unknown.
       Production: LLM writes ticket_type. Sandbox: ticket_type is injected via --input.
@@ -73,6 +81,9 @@ nodes:
 
   - id: "check_bug_fields"
     kind: "validation"
+    normalized_kind: "step"
+    role: "gate"
+    tags: ["bug_gate"]
     description: "Verify bug reports include repro steps and expected vs actual behavior."
     reads: ["has_repro", "has_expected_vs_actual"]
     writes: []
@@ -85,6 +96,9 @@ nodes:
 
   - id: "apply_bug_label"
     kind: "tool"
+    normalized_kind: "step"
+    role: "effect"
+    tags: ["label", "bug"]
     description: "Apply the bug label to the GitHub issue."
     reads: ["ticket_type"]
     writes: ["applied_label"]
@@ -98,6 +112,9 @@ nodes:
 
   - id: "ask_for_missing_bug_info"
     kind: "llm_call"
+    normalized_kind: "step"
+    role: "terminalizer"
+    tags: ["ask_user", "bug"]
     description: "Draft a comment requesting repro steps or expected vs actual behavior."
     reads: ["issue_text", "has_repro", "has_expected_vs_actual"]
     writes: ["draft_comment", "final_status"]
@@ -112,6 +129,9 @@ nodes:
 
   - id: "apply_feature_label"
     kind: "tool"
+    normalized_kind: "step"
+    role: "effect"
+    tags: ["label", "feature"]
     description: "Apply the enhancement label to the GitHub issue."
     reads: ["ticket_type"]
     writes: ["applied_label"]
@@ -125,6 +145,9 @@ nodes:
 
   - id: "ask_for_feature_scope"
     kind: "llm_call"
+    normalized_kind: "step"
+    role: "terminalizer"
+    tags: ["ask_user", "feature"]
     description: "Draft a comment asking for use case details when the request is vague."
     reads: ["issue_text", "has_use_case"]
     writes: ["draft_comment", "final_status"]
@@ -139,6 +162,9 @@ nodes:
 
   - id: "apply_question_label"
     kind: "tool"
+    normalized_kind: "step"
+    role: "effect"
+    tags: ["label", "question"]
     description: "Apply the question label to the GitHub issue."
     reads: ["ticket_type"]
     writes: ["applied_label"]
@@ -152,6 +178,9 @@ nodes:
 
   - id: "draft_answer_request"
     kind: "llm_call"
+    normalized_kind: "step"
+    role: "terminalizer"
+    tags: ["answer", "question"]
     description: "Draft a maintainer reply gist for a straightforward question."
     reads: ["issue_text"]
     writes: ["draft_comment", "final_status"]
@@ -166,6 +195,9 @@ nodes:
 
   - id: "apply_needs_triage_label"
     kind: "tool"
+    normalized_kind: "step"
+    role: "effect"
+    tags: ["label", "unknown"]
     description: "Apply needs-triage when classification confidence is low."
     reads: ["ticket_type"]
     writes: ["applied_label"]
@@ -179,6 +211,9 @@ nodes:
 
   - id: "ask_clarifying_question"
     kind: "llm_call"
+    normalized_kind: "step"
+    role: "terminalizer"
+    tags: ["ask_user", "unknown"]
     description: "Draft a clarifying question when the issue text is unclear."
     reads: ["issue_text"]
     writes: ["draft_comment", "final_status"]
@@ -193,6 +228,9 @@ nodes:
 
   - id: "finalize_triaged_bug"
     kind: "transform"
+    normalized_kind: "step"
+    role: "terminalizer"
+    tags: ["finalize", "bug"]
     description: "Mark a complete bug report as triaged."
     reads: ["applied_label"]
     writes: ["final_status"]
@@ -208,102 +246,119 @@ edges:
   - id: "intake_to_classify"
     source: "ticket_intake"
     target: "classify_ticket"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "classify_to_bug"
     source: "classify_ticket"
     target: "check_bug_fields"
+    kind: "conditional"
     condition: 'state.ticket_type == "bug"'
     priority: 1
 
   - id: "classify_to_feature"
     source: "classify_ticket"
     target: "apply_feature_label"
+    kind: "conditional"
     condition: 'state.ticket_type == "feature_request"'
     priority: 2
 
   - id: "classify_to_question"
     source: "classify_ticket"
     target: "apply_question_label"
+    kind: "conditional"
     condition: 'state.ticket_type == "question"'
     priority: 3
 
   - id: "classify_to_unknown"
     source: "classify_ticket"
     target: "apply_needs_triage_label"
+    kind: "conditional"
     condition: 'state.ticket_type == "unknown"'
     priority: 4
 
   - id: "bug_check_to_label"
     source: "check_bug_fields"
     target: "apply_bug_label"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "bug_label_to_ask_missing"
     source: "apply_bug_label"
     target: "ask_for_missing_bug_info"
+    kind: "conditional"
     condition: "state.has_repro == false or state.has_expected_vs_actual == false"
     priority: 1
 
   - id: "bug_label_to_done"
     source: "apply_bug_label"
     target: "finalize_triaged_bug"
+    kind: "conditional"
     condition: "state.has_repro == true and state.has_expected_vs_actual == true"
     priority: 2
 
   - id: "bug_ask_to_end"
     source: "ask_for_missing_bug_info"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "bug_done_to_end"
     source: "finalize_triaged_bug"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "feature_label_to_ask_scope"
     source: "apply_feature_label"
     target: "ask_for_feature_scope"
+    kind: "conditional"
     condition: "state.has_use_case == false"
     priority: 1
 
   - id: "feature_label_to_end"
     source: "apply_feature_label"
     target: "END"
+    kind: "conditional"
     condition: "state.has_use_case == true"
     priority: 2
 
   - id: "feature_ask_to_end"
     source: "ask_for_feature_scope"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "question_label_to_draft"
     source: "apply_question_label"
     target: "draft_answer_request"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "question_draft_to_end"
     source: "draft_answer_request"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "unknown_label_to_ask"
     source: "apply_needs_triage_label"
     target: "ask_clarifying_question"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "unknown_ask_to_end"
     source: "ask_clarifying_question"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 

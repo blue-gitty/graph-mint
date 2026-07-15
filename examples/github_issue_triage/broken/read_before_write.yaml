@@ -1,6 +1,8 @@
 version: "0.1"
 graph_id: "github_issue_triage_read_before_write"
 entry_point: "ticket_intake"
+metadata:
+  source_framework: "custom"
 description: "Broken fixture with a bad read dependency."
 
 state_schema:
@@ -12,6 +14,8 @@ state_schema:
 nodes:
   - id: "ticket_intake"
     kind: "tool"
+    normalized_kind: "entry"
+    role: "transform"
     reads: ["issue_text"]
     writes: []
     behavior:
@@ -22,6 +26,8 @@ nodes:
 
   - id: "read_routing_signal"
     kind: "validation"
+    normalized_kind: "step"
+    role: "gate"
     reads: ["routing_signal"]
     writes: []
     behavior:
@@ -34,12 +40,14 @@ edges:
   - id: "intake_to_read"
     source: "ticket_intake"
     target: "read_routing_signal"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 
   - id: "read_to_end"
     source: "read_routing_signal"
     target: "END"
+    kind: "unconditional"
     condition: "always"
     priority: 1
 

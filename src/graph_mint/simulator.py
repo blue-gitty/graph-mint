@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .conditions import evaluate_condition
+from .issues import Issue
 from .scenarios import coerce_inputs
 from .types import GraphSpec, MockOutput
 
@@ -23,6 +24,7 @@ class SimulationResult:
     trace: list[TraceStep]
     ended_at: str
     success: bool
+    issues: list[Issue] = field(default_factory=list)
 
 
 class GraphSimulator:
@@ -87,11 +89,51 @@ class GraphSimulator:
             )
 
             if next_node is None:
-                if self.graph.execution.on_no_edge_match == 'end':
-                    return SimulationResult(state, trace, 'NO_EDGE_MATCH', False)
-                raise RuntimeError(f'No edge matched from node {current}')
+                return SimulationResult(
+                    state,
+                    trace,
+                    "NO_EDGE_MATCH",
+                    False,
+                    issues=[
+                        Issue.simulation(
+                            code="SIMULATION_NO_EDGE_MATCH",
+                            level="error",
+                            message=f"no edge matched from node '{current}'",
+                            node_id=current,
+                            trace=[step.node_id for step in trace],
+                            details={
+                                "on_no_edge_match": self.graph.execution.on_no_edge_match,
+                            },
+                            suggestion=(
+                                "Add a fallback edge, relax edge conditions, or switch "
+                                "execution.on_no_edge_match to 'end' if this halt is expected"
+                            ),
+                        )
+                    ],
+                )
 
             current = next_node
             step += 1
 
-        return SimulationResult(state, trace, 'MAX_STEPS', False)
+        return SimulationResult(
+            state,
+            trace,
+            "MAX_STEPS",
+            False,
+            issues=[
+                Issue.simulation(
+                    code="SIMULATION_MAX_STEPS",
+                    level="error",
+                    message=(
+                        f"simulation exceeded max_steps={self.graph.execution.max_steps} "
+                        "before reaching a terminal node"
+                    ),
+                    trace=[step.node_id for step in trace],
+                    details={"max_steps": self.graph.execution.max_steps},
+                    suggestion=(
+                        "Increase execution.max_steps only if the loop is intentional; "
+                        "otherwise fix the graph to guarantee termination"
+                    ),
+                )
+            ],
+        )

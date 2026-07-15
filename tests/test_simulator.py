@@ -89,7 +89,7 @@ def test_failure_branch_ends_at_terminal_immediately():
     assert "processed_data" not in result.final_state
 
 
-def test_no_edge_match_raises_when_policy_is_error():
+def test_no_edge_match_returns_structured_failure_when_policy_is_error():
     spec = GraphSpec.model_validate(
         {
             "version": "0.1",
@@ -125,8 +125,11 @@ def test_no_edge_match_raises_when_policy_is_error():
             "execution": {"on_no_edge_match": "error"},
         }
     )
-    with pytest.raises(RuntimeError, match="No edge matched"):
-        GraphSimulator(spec).simulate()
+    result = GraphSimulator(spec).simulate()
+    assert result.success is False
+    assert result.ended_at == "NO_EDGE_MATCH"
+    assert [issue.code for issue in result.issues] == ["SIMULATION_NO_EDGE_MATCH"]
+    assert result.issues[0].node_id == "process"
 
 
 def test_no_edge_match_ends_when_policy_is_end():
@@ -170,6 +173,7 @@ def test_no_edge_match_ends_when_policy_is_end():
     assert result.ended_at == "NO_EDGE_MATCH"
     assert [step.node_id for step in result.trace] == ["process"]
     assert result.trace[0].next_node is None
+    assert [issue.code for issue in result.issues] == ["SIMULATION_NO_EDGE_MATCH"]
 
 
 def test_max_steps_terminates_when_cyclic_and_unbounded():
@@ -214,3 +218,4 @@ def test_max_steps_terminates_when_cyclic_and_unbounded():
     assert result.ended_at == "MAX_STEPS"
     assert len(result.trace) == 3
     assert [step.node_id for step in result.trace] == ["a", "b", "a"]
+    assert [issue.code for issue in result.issues] == ["SIMULATION_MAX_STEPS"]

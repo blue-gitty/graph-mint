@@ -119,7 +119,8 @@ scenarios:
       ticket_type: bug
     expect_failure: true
     expected_failure_stage: validation
-    expected_error_contains: PRIORITY_AMBIGUITY
+    expected_issue_codes:
+      - PRIORITY_AMBIGUITY
 
   read_before_write:
     graph: broken/read_before_write.yaml
@@ -128,7 +129,8 @@ scenarios:
       issue_text: "Read dependency typo should fail validation."
     expect_failure: true
     expected_failure_stage: validation
-    expected_error_contains: UNDECLARED_READ
+    expected_issue_codes:
+      - UNDECLARED_READ
 
   no_edge_match_bug_fields:
     description: "Bug report reaches apply_bug_label with missing route-driving fields."
@@ -137,7 +139,8 @@ scenarios:
       ticket_type: bug
     expect_failure: true
     expected_failure_stage: simulation
-    expected_error_contains: "No edge matched"
+    expected_issue_codes:
+      - SIMULATION_NO_EDGE_MATCH
 
   max_steps_loop:
     graph: broken/max_steps_loop.yaml
@@ -146,7 +149,8 @@ scenarios:
       issue_text: "Loop forever until the simulator guard stops it."
     expect_failure: true
     expected_failure_stage: simulation
-    expected_error_contains: MAX_STEPS
+    expected_issue_codes:
+      - SIMULATION_MAX_STEPS
 
   wrong_expected_label:
     description: "Valid run intentionally expects the wrong label to demonstrate state assertions."
@@ -157,7 +161,8 @@ scenarios:
       has_expected_vs_actual: true
     expect_failure: true
     expected_failure_stage: assertion
-    expected_error_contains: final_state.applied_label
+    expected_issue_codes:
+      - ASSERTION_FINAL_STATE_MISMATCH
     expect:
       success: true
       ended_at: END
@@ -173,7 +178,8 @@ scenarios:
       has_expected_vs_actual: false
     expect_failure: true
     expected_failure_stage: assertion
-    expected_error_contains: trace
+    expected_issue_codes:
+      - ASSERTION_TRACE_MISMATCH
     expect:
       success: true
       ended_at: END

@@ -29,25 +29,25 @@ Do not build in this phase:
 
 ## Phase 1: Contract Schema And Loading
 
-Status: `[ ]`
+Status: `[x]`
 
 Goal: add contract models and YAML loading while preserving the existing graph spec.
 
 Tasks:
 
-- `[ ]` Add `src/graph_mint/contracts.py`.
-- `[ ]` Add `WorkflowContract`, `NodeContract`, `PathPolicy`, `GateRequirement`, `Invariant`, and `ContractViolation`.
-- `[ ]` Add `load_contracts(path)`.
-- `[ ]` Add default contract path discovery for sibling `contracts.yaml`.
-- `[ ]` Validate contract references against `GraphSpec`.
-- `[ ]` Add `examples/github_issue_triage/contracts.yaml`.
+- `[x]` Add `src/graph_mint/contracts.py`.
+- `[x]` Add `WorkflowContract`, `NodeContract`, `PathPolicy`, `GateRequirement`, `Invariant`, and `ContractViolation`.
+- `[x]` Add `load_contracts(path)`.
+- `[x]` Add default contract path discovery for sibling `contracts.yaml`.
+- `[x]` Validate contract references against `GraphSpec`.
+- `[x]` Add `examples/github_issue_triage/contracts.yaml`.
 
 Tests:
 
-- `[ ]` Valid contract file loads.
-- `[ ]` Unknown node reference fails.
-- `[ ]` Unknown state key reference fails.
-- `[ ]` Invalid contract YAML reports a friendly error.
+- `[x]` Valid contract file loads.
+- `[x]` Unknown node reference fails.
+- `[x]` Unknown state key reference fails.
+- `[x]` Invalid contract YAML reports a friendly error.
 
 Do not build in this phase:
 
@@ -55,58 +55,95 @@ Do not build in this phase:
 - CLI audit command.
 - Path enumeration.
 
-## Phase 2: Trace Analyzer And Contract Evaluator
+## Phase 2: Disprover Core
 
 Status: `[ ]`
 
-Goal: evaluate simple contracts against scenario simulation results.
+Goal: falsify workflow laws with witness traces, not echo mock outputs.
+
+Principle: contracts are **laws**, not answer keys. See `docs/disprover-design.md`.
+
+### Phase 2a: Trace Evaluator
+
+Status: `[x]`
 
 Tasks:
 
-- `[ ]` Add `src/graph_mint/trace_analyzer.py`.
-- `[ ]` Add trace facts: visited nodes, first visit index, final state, terminal node, and updated keys.
-- `[ ]` Add `src/graph_mint/contract_evaluator.py`.
-- `[ ]` Evaluate terminal invariants.
-- `[ ]` Evaluate node `requires`.
-- `[ ]` Evaluate node `must_write`.
-- `[ ]` Evaluate path `must_visit`.
-- `[ ]` Evaluate path `must_visit_one_of`.
-- `[ ]` Evaluate simple ordering policies.
+- `[x]` Add `src/graph_mint/trace_analyzer.py` with `TraceFacts`.
+- `[x]` Add `src/graph_mint/contract_evaluator.py`.
+- `[x]` Evaluate terminal invariants (`scope: terminal`).
+- `[x]` Evaluate path `must_visit`, `must_visit_one_of`, and `ordered` policies.
+- `[x]` Evaluate gate requirements (trace reached protected node without gate).
+- `[x]` Return `ContractViolation` with witness trace on every failure.
 
 Tests:
 
-- `[ ]` `feature_complete` violates non-null `final_status`.
-- `[ ]` `bug_complete` satisfies bug finalization policy.
-- `[ ]` `unclear_needs_clarification` satisfies unknown clarification policy.
-- `[ ]` A wrong label update is reported as a node contract violation.
+- `[x]` `feature_complete` inputs violate `successful_paths_have_final_status` with witness trace.
+- `[x]` `bug_complete` inputs satisfy bug path policies.
+- `[x]` `unclear_needs_clarification` inputs satisfy unknown clarification invariant.
+
+Do not evaluate in 2a:
+
+- `NodeContract.must_write` (tautological against mocks).
+- CLI wiring.
+
+### Phase 2b: Static Path Checker
+
+Tasks:
+
+- `[ ]` Add `src/graph_mint/static_path_checker.py`.
+- `[ ]` Check `must_visit` policies on `when.reaches` via graph DFS.
+- `[ ]` Check `ordered` policies via path enumeration to terminal.
+- `[ ]` Emit `STATIC_PATH_VIOLATION` as warning with topological witness path.
+
+Tests:
+
+- `[ ]` Broken graph with bypass edge produces static path violation.
+- `[ ]` Condition-guarded bypass produces warning, not error.
+
+### Phase 2c: Counterexample Finder
+
+Tasks:
+
+- `[ ]` Add `src/graph_mint/counterexample_finder.py`.
+- `[ ]` Add bounded input enumeration for route-driving state keys.
+- `[ ]` Run simulator over input grid; collect violations via `ContractEvaluator`.
+- `[ ]` Add minimal witness shrinker (drop optional keys, simplify booleans).
+- `[ ]` Add `Counterexample` result type with inputs + trace + violation.
+
+Tests:
+
+- `[ ]` Finder discovers `successful_paths_have_final_status` without referencing scenario name.
+- `[ ]` Finder returns no violations for bug/unknown happy paths in current graph.
+- `[ ]` Shrinker produces minimal reproducing inputs.
 
 Do not build in this phase:
 
-- Static all-path proof.
-- Symbolic execution.
+- Hypothesis / property-based library dependency.
+- Symbolic condition solving.
 - JSON/JUnit output.
 
 ## Phase 3: CLI Audit Command
 
 Status: `[ ]`
 
-Goal: expose contract testing as a first-class local workflow.
+Goal: expose the disprover as a first-class local workflow.
 
 Tasks:
 
 - `[ ]` Extract scenario orchestration from `cli.py` into `runner.py`.
 - `[ ]` Add `graph-mint audit`.
 - `[ ]` Auto-discover `contracts.yaml`.
-- `[ ]` Print separate sections for structure, scenarios, expected failures, contracts, and summary.
+- `[ ]` Print sections: STRUCTURE, CONTRACT LINT, STATIC PATHS, DISPROVE, SCENARIOS, SUMMARY.
 - `[ ]` Add `--strict` to fail on warnings.
-- `[ ]` Define exit codes for validation errors, scenario failures, and contract errors.
+- `[ ]` Define exit codes: validation errors, scenario failures, disprove errors.
 
 Tests:
 
-- `[ ]` Audit command runs GitHub triage scenarios.
-- `[ ]` Audit exits non-zero on contract error.
+- `[ ]` Audit DISPROVE section flags `feature_complete` counterexample.
+- `[ ]` Audit exits non-zero on disprove errors.
 - `[ ]` Expected failure scenarios remain distinguishable from unsafe paths.
-- `[ ]` `--strict` turns warnings into failing audit results.
+- `[ ]` `--strict` turns static path warnings into failing audit results.
 
 Do not build in this phase:
 
@@ -114,26 +151,25 @@ Do not build in this phase:
 - Live LLM/tool execution.
 - CI report formats unless needed immediately.
 
-## Phase 4: State Guarantees And Gate Discovery
+## Phase 4: Mutation Testing And Gate Discovery
 
 Status: `[ ]`
 
-Goal: detect missing gates and state keys that are necessary but not guaranteed.
+Goal: prove the disprover catches breaks; surface missing gates and unguaranteed reads.
 
 Tasks:
 
+- `[ ]` Add mutation harness: remove edge, swap condition, skip gate, drop write.
+- `[ ]` Assert each mutation triggers expected contract violation.
 - `[ ]` Add stricter guaranteed-read analysis separate from existing validator warnings.
 - `[ ]` Detect nodes that read fields not guaranteed on every relevant incoming path.
-- `[ ]` Detect gate requirements that reference missing gate nodes.
-- `[ ]` Detect protected nodes reachable without declared gates.
 - `[ ]` Extend `TraceStep` with `state_before`, `state_after`, and selected mock output label.
 
 Tests:
 
-- `[ ]` Missing feature scope gate is reported.
-- `[ ]` Missing bug completeness proof is reported.
-- `[ ]` Node contract preconditions are checked against trace state before execution.
-- `[ ]` Node contract postconditions are checked against trace state after execution.
+- `[ ]` Removing bug gate edge triggers path policy violation.
+- `[ ]` Missing feature scope gate is reported by static or dynamic checker.
+- `[ ]` Mutation the disprover misses is treated as a test failure.
 
 Do not build in this phase:
 
@@ -169,8 +205,10 @@ Do not build in this phase:
 
 ## Current Anchor Finding
 
-The first expected audit finding should be:
+The first expected disprove finding:
 
-- `[ ]` `feature_complete` currently passes scenario testing while ending with `final_status: null`.
+- `[x]` Input `{ticket_type: feature_request, has_use_case: true}` reaches `END` with `final_status: null`.
+- `[x]` The scenario suite currently accepts this as `feature_complete` PASS.
+- `[x]` The disprover flags it via `successful_paths_have_final_status` without naming that scenario.
 
-This should become the first proof point that contract testing catches semantic workflow gaps that graph validation and scenario tests can miss.
+This is the proof point that contract testing catches semantic workflow gaps scenarios can miss.
